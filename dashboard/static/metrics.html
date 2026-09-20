@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentOps Runbook — Metrics</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <a class="nav-brand" href="/">AgentOps Runbook</a>
+    <div class="nav-links">
+      <a href="/">Overview</a>
+      <a href="/demo">Demo</a>
+      <a href="/metrics" class="active">Metrics</a>
+      <a href="/eval">Eval</a>
+    </div>
+  </nav>
+  <div class="container">
+    <div class="page-header">
+      <h1>Measurements &amp; Detection Metrics</h1>
+      <p class="text-muted">Empirical results from 5 chaos injection experiments.</p>
+    </div>
+
+    <div class="stat-grid mb-16">
+      <div class="card">
+        <div class="card-title">Standard Monitoring Missed</div>
+        <div class="card-value text-error" id="std-missed">—</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Agent SLOs Detected</div>
+        <div class="card-value text-success" id="slo-detected">—</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Avg SLO Detection Time</div>
+        <div class="card-value text-accent" id="avg-detect">—</div>
+      </div>
+    </div>
+
+    <h2>Detection Gap</h2>
+    <div class="card mb-16">
+      <div id="detection-gap-chart" class="loading">Loading chart...</div>
+    </div>
+
+    <h2>MTTR by Failure Mode</h2>
+    <div class="card mb-16">
+      <div id="mttr-chart" class="loading">Loading chart...</div>
+    </div>
+
+    <h2>Fleet SLO Baseline</h2>
+    <div class="card">
+      <div id="fleet-slo-chart" class="loading">Loading chart...</div>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

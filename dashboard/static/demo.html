@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentOps Runbook — Demo</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <a class="nav-brand" href="/">AgentOps Runbook</a>
+    <div class="nav-links">
+      <a href="/">Overview</a>
+      <a href="/demo" class="active">Demo</a>
+      <a href="/metrics">Metrics</a>
+      <a href="/eval">Eval</a>
+    </div>
+  </nav>
+  <div class="container">
+    <div class="page-header">
+      <h1>Interactive Failure Mode Demo</h1>
+      <p class="text-muted">Select a failure mode to see how standard monitoring and AgentOps SLOs compare.</p>
+    </div>
+
+    <div class="card mb-16">
+      <form id="demo-form">
+        <div class="form-group">
+          <label for="failure-mode">Failure Mode</label>
+          <select id="failure-mode" name="failure_mode">
+            <option value="retry_loop">Retry Loop — RateLimitError flood</option>
+            <option value="goal_drift">Goal Drift — outputs off-goal</option>
+            <option value="tool_storm">Tool Storm — excessive human escalation</option>
+            <option value="queue_saturation">Queue Saturation — timeout cascade</option>
+            <option value="memory_corruption">Memory Corruption — invalid risk scores</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary" id="run-btn">Run Simulation</button>
+      </form>
+    </div>
+
+    <div id="results" style="display:none">
+      <div class="grid-2">
+        <div class="panel panel-green" id="std-panel">
+          <h3>Standard Monitoring</h3>
+          <div class="alert alert-success" style="margin-bottom:12px">All systems green</div>
+          <div class="metric-row"><span class="metric-label">CPU</span><span class="metric-value text-success" id="std-cpu">12%</span></div>
+          <div class="metric-row"><span class="metric-label">Memory</span><span class="metric-value text-success" id="std-mem">48%</span></div>
+          <div class="metric-row"><span class="metric-label">HTTP Error Rate</span><span class="metric-value text-success" id="std-err">0%</span></div>
+          <div class="metric-row"><span class="metric-label">P99 Latency</span><span class="metric-value text-success" id="std-lat">145ms</span></div>
+          <div class="metric-row"><span class="metric-label">Status</span><span class="metric-value"><span class="badge badge-success">ALL GREEN</span></span></div>
+        </div>
+        <div class="panel panel-red" id="slo-panel">
+          <h3>AgentOps SLOs</h3>
+          <div id="slo-status" class="loading">Waiting for results...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentOps Runbook — Eval</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <a class="nav-brand" href="/">AgentOps Runbook</a>
+    <div class="nav-links">
+      <a href="/">Overview</a>
+      <a href="/demo">Demo</a>
+      <a href="/metrics">Metrics</a>
+      <a href="/eval" class="active">Eval</a>
+    </div>
+  </nav>
+  <div class="container">
+    <div class="page-header">
+      <h1>Fleet SLO Evaluation</h1>
+      <p class="text-muted">Current baseline SLO values across the fraud detection fleet.</p>
+    </div>
+
+    <div id="eval-status" class="loading">Loading...</div>
+
+    <div id="eval-content" style="display:none">
+      <div class="alert alert-success mb-16">
+        <strong>Status:</strong> All SLOs passing — fleet is healthy.
+      </div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>SLO</th>
+              <th>Current Value</th>
+              <th>Threshold</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="eval-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

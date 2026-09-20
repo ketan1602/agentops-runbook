@@ -1,0 +1,19 @@
+{
+  "failure_modes_tested": 5,
+  "standard_monitoring_missed": 5,
+  "agent_slo_detected": 5,
+  "avg_detection_minutes_standard": null,
+  "avg_detection_minutes_agent_slo": 8,
+  "mttr_by_failure": {
+    "retry_loop": 4,
+    "goal_drift": 6,
+    "tool_storm": 3,
+    "queue_saturation": 7,
+    "memory_corruption": 8
+  },
+  "fleet_slo_baseline": {
+    "intent_fidelity": 0.97,
+    "goal_completion_rate": 0.99,
+    "escalation_rate": 0.08
+  }
+}
