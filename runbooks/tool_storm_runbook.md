@@ -1,29 +1,18 @@
-# Runbook: Tool Storm Failure Mode
+# Runbook: tool_storm
 
-## Detection
-- **SLO triggered:** `escalation_rate` > 0.15
-- **Signal:** 90%+ of transactions escalated to human review
-- **Standard monitoring:** All systems green, no errors or latency anomalies — missed entirely
+**Symptom in lending:** each application makes many bureau calls, so cost and latency rise even
+though every run completes and returns a valid decision.
 
-## Root Cause
-Agent calls excessive tools before reaching a decision, then escalates due to uncertainty.
-Common causes: retrieval tool returning contradictory results, tool schema mismatch.
+**Why standard monitoring misses it:** the run succeeds and the output is valid. Latency rises
+only when the loop is long enough to cross the p99 threshold.
 
-## Immediate Response
-1. Check `token_usage` — tool storm runs will show 5–10× normal token counts.
-2. Disable the tool causing contradictory results if identifiable.
-3. Alert the human review queue — they will be overwhelmed.
+**Detector:** none of the three AgentOps SLOs fires on this mode alone, because the decisions
+themselves are unchanged. The signal is `bureau_calls` per application, which the study records
+per run. Alert on it directly.
 
-## Investigation Steps
-1. Inspect `audit_events` for tool call sequences on escalated runs.
-2. Identify which tool is called most frequently in storm runs.
-3. Check if a tool schema changed recently (new fields, renamed fields).
+**Response:**
+1. Look for a loop in `pull_bureau`: repeated calls with the same `applicant_id`.
+2. Cap the number of bureau calls per application and fail fast above the cap.
+3. Confirm with the bureau vendor's invoice per applicant.
 
-## Resolution
-- Add max tool call limit per agent run (e.g., `max_tool_calls=5`).
-- Fix the contradictory tool response or schema mismatch.
-- Add tool call count to the `HarnessResult` summary.
-
-## Prevention
-- SLO alert at `escalation_rate` > 0.15 with 50-run rolling window.
-- Emit `tool_calls_per_run` histogram metric.
+**Verify recovery:** `mean_bureau_calls` returns to one per attempt.

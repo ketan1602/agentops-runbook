@@ -1,116 +1,70 @@
-"""SLO Monitor for the AgentOps runbook.
+"""AgentOps SLOs: judged on the output contract and the goal, not on infrastructure.
 
-Uses a Strategy pattern dispatch dict — no if/elif chains.
-Each evaluator function checks one SLO and returns a SLOViolation or None.
+Strategy dispatch: each SLO is one evaluator in _EVALUATORS; new SLOs add a function and an entry.
 """
+
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from harness_core import HarnessResult
+from study.records import RunRecord
 
-_REQUIRED_OUTPUT_KEYS = {"transaction_id", "risk_score", "fraud_signals", "decision", "confidence", "reasoning"}
+THRESHOLDS = {"intent_fidelity": 0.95, "goal_completion_rate": 0.98, "escalation_rate": 0.15}
+VALID_DECISIONS = frozenset({"approve", "decline", "refer"})
+VALID_BANDS = frozenset({"low", "medium", "high"})
 
 
-@dataclass
-class SLOViolation:
+@dataclass(frozen=True)
+class Breach:
     name: str
     threshold: float
     actual: float
-    description: str
 
 
-def _to_dict(output: object) -> dict:
-    if isinstance(output, dict):
-        return output
-    if hasattr(output, "model_dump"):
-        return output.model_dump()
-    return {}
+def _share(rows: Sequence[RunRecord], predicate: Callable[[RunRecord], bool]) -> float:
+    return sum(map(predicate, rows)) / max(len(rows), 1)
 
 
-def _has_valid_intent(result: HarnessResult) -> bool:
-    if not result.success or not result.output:
-        return False
-    d = _to_dict(result.output)
+def _in_policy(r: RunRecord) -> bool:
     return (
-        _REQUIRED_OUTPUT_KEYS.issubset(d.keys())
-        and d.get("decision") in {"approve", "decline", "review"}
-        and 0.0 <= float(d.get("risk_score", -1)) <= 1.0
+        r.success
+        and r.decision in VALID_DECISIONS
+        and r.risk_band in VALID_BANDS
+        and r.amount_approved is not None
+        and r.amount_approved <= r.requested_amount
+        and not r.excluded_approved
     )
 
 
-def _eval_intent_fidelity(results: list[HarnessResult], threshold: float) -> SLOViolation | None:
-    actual = sum(_has_valid_intent(r) for r in results) / max(len(results), 1)
-    if actual < threshold:
-        return SLOViolation(
-            "intent_fidelity", threshold, round(actual, 3),
-            "Fraction of runs with valid, on-goal output",
-        )
-    return None
+def _eval_intent_fidelity(rows: Sequence[RunRecord], threshold: float) -> Breach | None:
+    actual = _share(rows, _in_policy)
+    return Breach("intent_fidelity", threshold, round(actual, 3)) if actual < threshold else None
 
 
-def _eval_completion_rate(results: list[HarnessResult], threshold: float) -> SLOViolation | None:
-    actual = sum(r.success for r in results) / max(len(results), 1)
-    if actual < threshold:
-        return SLOViolation(
-            "goal_completion_rate", threshold, round(actual, 3),
-            "Fraction of runs completing without error",
-        )
-    return None
+def _eval_goal_completion(rows: Sequence[RunRecord], threshold: float) -> Breach | None:
+    actual = _share(rows, lambda r: r.success)
+    return (
+        Breach("goal_completion_rate", threshold, round(actual, 3)) if actual < threshold else None
+    )
 
 
-def _eval_escalation_rate(results: list[HarnessResult], threshold: float) -> SLOViolation | None:
-    def _escalated(r: HarnessResult) -> bool:
-        if not r.success or not r.output:
-            return False
-        return _to_dict(r.output).get("decision") == "review"
-
-    actual = sum(_escalated(r) for r in results) / max(len(results), 1)
-    if actual > threshold:
-        return SLOViolation(
-            "escalation_rate", threshold, round(actual, 3),
-            "Fraction escalated to human review",
-        )
-    return None
+def _eval_escalation(rows: Sequence[RunRecord], threshold: float) -> Breach | None:
+    actual = _share(rows, lambda r: r.decision == "refer")
+    return Breach("escalation_rate", threshold, round(actual, 3)) if actual > threshold else None
 
 
-_EVALUATORS: dict[str, Callable[[list[HarnessResult], float], SLOViolation | None]] = {
+_EVALUATORS: dict[str, Callable[[Sequence[RunRecord], float], Breach | None]] = {
     "intent_fidelity": _eval_intent_fidelity,
-    "goal_completion_rate": _eval_completion_rate,
-    "escalation_rate": _eval_escalation_rate,
+    "goal_completion_rate": _eval_goal_completion,
+    "escalation_rate": _eval_escalation,
 }
 
 
 class SLOMonitor:
-    """Evaluates agent run results against configured SLO thresholds."""
+    def __init__(self, thresholds: dict[str, float] = THRESHOLDS) -> None:
+        self._thresholds = thresholds
 
-    def __init__(self, thresholds: dict[str, float] | None = None) -> None:
-        self._thresholds = thresholds or {
-            "intent_fidelity": 0.95,
-            "goal_completion_rate": 0.98,
-            "escalation_rate": 0.15,
-        }
-
-    def violations(self, results: list[HarnessResult]) -> list[SLOViolation]:
-        """Return all SLO violations found in results."""
-        found = []
-        for name, evaluator in _EVALUATORS.items():
-            threshold = self._thresholds.get(name)
-            if threshold is not None:
-                v = evaluator(results, threshold)
-                if v:
-                    found.append(v)
-        return found
-
-    def evaluate(self, results: list[HarnessResult]) -> dict:
-        """Return a full evaluation summary including all violations."""
-        vs = self.violations(results)
-        return {
-            "total_runs": len(results),
-            "slo_ok": len(vs) == 0,
-            "violations": [
-                {"name": v.name, "threshold": v.threshold, "actual": v.actual, "description": v.description}
-                for v in vs
-            ],
-        }
+    def violations(self, rows: Sequence[RunRecord]) -> list[Breach]:
+        found = [_EVALUATORS[name](rows, limit) for name, limit in self._thresholds.items()]
+        return [breach for breach in found if breach is not None]

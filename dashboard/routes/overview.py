@@ -1,12 +1,15 @@
-"""Overview route — serves the dashboard index page."""
+"""Overview route: serves the landing page."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
+
+from common.paths import REPO_ROOT
 
 router = APIRouter()
 
 
 @router.get("/")
 async def overview_page() -> FileResponse:
-    return FileResponse("dashboard/static/index.html")
+    return FileResponse(REPO_ROOT / "dashboard" / "static" / "index.html")

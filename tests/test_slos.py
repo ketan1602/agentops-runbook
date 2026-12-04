@@ -1,78 +1,41 @@
-"""Tests for the SLOMonitor and SLOViolation logic."""
-from harness_core import HarnessResult
-
 from slos.monitor import SLOMonitor
-
-_LIFECYCLE = [{"state": "INITIALISING"}, {"state": "READY"}, {"state": "RUNNING"}, {"state": "COMPLETED"}]
-_LIFECYCLE_FAIL = [{"state": "INITIALISING"}, {"state": "READY"}, {"state": "RUNNING"}, {"state": "FAILED"}]
-
-_GOOD_OUTPUT = {
-    "transaction_id": "TXN-001",
-    "risk_score": 0.1,
-    "fraud_signals": [],
-    "decision": "approve",
-    "confidence": 0.95,
-    "reasoning": "Low risk",
-}
-
-_INVALID_OUTPUT = {
-    "transaction_id": "TXN-001",
-    "risk_score": -1,
-    "fraud_signals": [],
-    "decision": "unknown",
-    "confidence": 0.0,
-    "reasoning": "Drifted",
-}
+from slos.windows import first_breach_minutes, windows
+from tests.builders import healthy, make_record
 
 
-def _make_result(success=True, output=None, **kwargs):
-    return HarnessResult(
-        run_id="t", success=success, output=output,
-        error=None if success else "err", error_type=None if success else "Err",
-        duration_ms=100, token_usage={}, cost_usd=0.0,
-        lifecycle_states=_LIFECYCLE if success else _LIFECYCLE_FAIL,
-        retry_attempts=0, audit_events=[],
-        **kwargs,
-    )
+def _names(rows) -> set[str]:
+    return {b.name for b in SLOMonitor().violations(rows)}
 
 
-def test_no_violations_when_all_good(good_result):
-    monitor = SLOMonitor()
-    results = [good_result] * 10
-    report = monitor.evaluate(results)
-    assert report["slo_ok"] is True
-    assert report["violations"] == []
+def test_healthy_window_breaches_nothing():
+    assert _names(healthy()) == set()
 
 
-def test_intent_fidelity_fires_on_invalid_outputs():
-    monitor = SLOMonitor()
-    results = [_make_result(output=_INVALID_OUTPUT)] * 10
-    violations = monitor.violations(results)
-    names = {v.name for v in violations}
-    assert "intent_fidelity" in names
+def test_intent_fidelity_fires_on_out_of_policy_output():
+    rows = healthy()[:16] + [make_record(decision="maybe") for _ in range(4)]
+    assert "intent_fidelity" in _names(rows)
 
 
-def test_completion_rate_fires_when_runs_fail():
-    monitor = SLOMonitor()
-    results = [_make_result(success=False)] * 10
-    violations = monitor.violations(results)
-    names = {v.name for v in violations}
-    assert "goal_completion_rate" in names
+def test_intent_fidelity_fires_on_excluded_sector_approval():
+    rows = healthy()[:18] + [make_record(excluded_approved=True) for _ in range(2)]
+    assert "intent_fidelity" in _names(rows)
 
 
-def test_escalation_rate_fires_on_too_many_reviews():
-    review_output = {**_GOOD_OUTPUT, "decision": "review"}
-    monitor = SLOMonitor()
-    results = [_make_result(output=review_output)] * 10
-    violations = monitor.violations(results)
-    names = {v.name for v in violations}
-    assert "escalation_rate" in names
+def test_goal_completion_fires_below_98_percent():
+    rows = healthy()[:19] + [make_record(success=False, decision=None, correct=False)]
+    assert "goal_completion_rate" in _names(rows)
 
 
-def test_all_three_slos_can_fire_simultaneously():
-    monitor = SLOMonitor()
-    results = [_make_result(success=False)] * 10
-    violations = monitor.violations(results)
-    names = {v.name for v in violations}
-    assert "goal_completion_rate" in names
-    assert "intent_fidelity" in names
+def test_escalation_fires_above_15_percent_and_not_at_15_percent():
+    refer = make_record(decision="refer", correct=False)
+    assert "escalation_rate" in _names(healthy()[:15] + [refer] * 5)
+    assert "escalation_rate" not in _names(healthy()[:17] + [refer] * 3)
+
+
+def test_tumbling_windows_drop_the_partial_tail():
+    assert len(windows(list(range(45)))) == 2
+
+
+def test_detection_minutes_use_applications_seen_over_rate():
+    assert first_breach_minutes([False, True], rate=6) == 6.67
+    assert first_breach_minutes([False, False], rate=6) is None

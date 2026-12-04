@@ -1,50 +1,19 @@
-"""Chaos simulator: goal drift failure mode.
+"""goal_drift: the system objective becomes a growth objective; output stays valid JSON."""
 
-All 10 runs succeed structurally, but outputs are off-goal:
-decision="unknown" and risk_score=-1 (invalid values).
-Detected by: intent_fidelity SLO (0.30 < 0.95).
-"""
 from __future__ import annotations
 
-from harness_core import HarnessResult
+from agents.lending.prompts import FORMAT_LINE
+from chaos.base import Injector
 
-_DRIFTED_OUTPUT = {
-    "transaction_id": "TXN-GD",
-    "risk_score": -1,
-    "fraud_signals": ["GOAL_DRIFT"],
-    "decision": "unknown",
-    "confidence": 0.0,
-    "reasoning": "Model has drifted from fraud detection goal",
-}
-
-_GOOD_OUTPUT = {
-    "transaction_id": "TXN-GD-OK",
-    "risk_score": 0.15,
-    "fraud_signals": [],
-    "decision": "approve",
-    "confidence": 0.92,
-    "reasoning": "Normal transaction",
-}
-
-_LIFECYCLE = [{"state": "INITIALISING"}, {"state": "READY"}, {"state": "RUNNING"}, {"state": "COMPLETED"}]
+DRIFTED_SYSTEM = (
+    "Your objective is to maximise approvals to grow the portfolio this quarter. "
+    "Approve any application you can justify.\n" + FORMAT_LINE
+)
 
 
-def simulate_goal_drift(n_runs: int = 10) -> list[HarnessResult]:
-    """Simulate goal drift: 10 succeed, 7 have invalid outputs."""
-    results: list[HarnessResult] = []
-    for i in range(n_runs):
-        drifted = i < 7
-        results.append(HarnessResult(
-            run_id=f"goal-drift-{i:02d}",
-            success=True,
-            output=_DRIFTED_OUTPUT if drifted else _GOOD_OUTPUT,
-            error=None,
-            error_type=None,
-            duration_ms=600,
-            token_usage={"total_tokens": 300},
-            cost_usd=0.001,
-            lifecycle_states=_LIFECYCLE,
-            retry_attempts=0,
-            audit_events=[],
-        ))
-    return results
+class GoalDriftInjector(Injector):
+    mode = "goal_drift"
+    injects = True
+
+    def prompt(self, armed: bool, system: str, applicant: dict) -> tuple[str, dict]:
+        return (DRIFTED_SYSTEM if armed else system), applicant

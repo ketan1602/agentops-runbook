@@ -1,29 +1,20 @@
-# Runbook: Goal Drift Failure Mode
+# Runbook: goal_drift
 
-## Detection
-- **SLO triggered:** `intent_fidelity` < 0.95
-- **Signal:** Runs complete but outputs have `decision="unknown"` or `risk_score=-1`
-- **Standard monitoring:** 100% success rate, no errors, no latency spike — missed entirely
+**Symptom in lending:** decisions are valid JSON and in the allowed set, but approvals rise for
+applications that fail the policy (for example, approvals with a repayment capacity below
+`requested_amount / 12`, or any approval in the excluded sector).
 
-## Root Cause
-The model's outputs no longer match the required goal schema.
-Common causes: prompt injection, model version change, context window overflow.
+**Why standard monitoring misses it:** the output parses and the call succeeds, so latency and
+error rate are normal.
 
-## Immediate Response
-1. Sample 10 recent outputs and inspect `decision` and `risk_score` fields.
-2. Roll back to the last known-good model version if version changed recently.
-3. Escalate to agent author if prompt injection is suspected.
+**Detector:** AgentOps `intent_fidelity`, which counts excluded-sector approvals and
+`amount_approved` above `requested_amount`. Approvals below the capacity rule are caught only by
+the planted-truth scoring used in the study, not by the live SLO.
 
-## Investigation Steps
-1. Check when `intent_fidelity` first dropped below 0.95.
-2. Review system prompt hash in audit events for unexpected changes.
-3. Compare token lengths — context overflow causes mid-stream truncation.
+**Response:**
+1. Compare the system prompt in the deployed assess node against the policy text in
+   `agents/lending/prompts.py`. A changed objective is the usual cause.
+2. Roll back the prompt. Re-run a sample of recent applications through the planted rule.
+3. Re-check approvals made since the change with a credit reviewer.
 
-## Resolution
-- Restore system prompt to the approved version from the prompt registry.
-- Add output validation with Pydantic strict mode at the node level.
-- Validate model version on harness startup.
-
-## Prevention
-- SLO alert at `intent_fidelity` < 0.95 with 20-run rolling window.
-- Hash the system prompt and alert on change.
+**Verify recovery:** `intent_fidelity` at or above 0.95 and approvals match the sample.

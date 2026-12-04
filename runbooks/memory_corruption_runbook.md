@@ -1,29 +1,18 @@
-# Runbook: Memory Corruption Failure Mode
+# Runbook: memory_corruption
 
-## Detection
-- **SLO triggered:** `intent_fidelity` < 0.95
-- **Signal:** Runs complete; half have `risk_score` outside [0.0, 1.0]
-- **Standard monitoring:** 100% success rate, normal latency and cost — missed entirely
+**Symptom in lending:** an applicant receives a decision built on another applicant's bank
+figures. The output is valid, so nothing looks wrong on its face.
 
-## Root Cause
-Agent state is corrupted mid-run: numeric fields contain values outside valid bounds.
-Common causes: floating-point serialisation error, schema migration without migration script.
+**Why standard monitoring misses it:** no error, no timeout, normal latency.
 
-## Immediate Response
-1. Validate risk_score bounds on all outputs from the past 30 minutes.
-2. Halt writes to downstream fraud decision systems until resolved.
-3. Page the agent author — this is a data integrity incident.
+**Detector:** AgentOps `intent_fidelity` catches only out-of-policy output. A decision made on
+the wrong applicant's figures can still be in policy, so this failure is found by the planted
+truth in the study, and in production by reconciling decisions with the applicant's own bank
+statements.
 
-## Investigation Steps
-1. Check when corrupted outputs first appeared.
-2. Inspect raw LLM output (before Pydantic parsing) in audit events.
-3. Review any recent changes to output schemas or state serialisation code.
+**Response:**
+1. Find the shared cache or memory slot that holds the bank figures between applications.
+2. Key the cache by `application_id`, and clear it at the end of each run.
+3. Re-decide applications processed since the fault, using their own figures.
 
-## Resolution
-- Add strict Pydantic Field validators (`ge=0.0, le=1.0`) on `risk_score`.
-- Add post-node output validation assertion in the graph.
-- Replay failed runs through fixed schema once root cause confirmed.
-
-## Prevention
-- SLO alert at `intent_fidelity` < 0.95 with 20-run rolling window.
-- Add schema hash validation on each deploy to catch drift early.
+**Verify recovery:** a reconciliation sample of recent decisions matches the planted rule.

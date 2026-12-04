@@ -1,25 +1,19 @@
-"""FastAPI application for the AgentOps runbook dashboard."""
-from __future__ import annotations
+"""FastAPI app for the AgentOps runbook dashboard: overview, metrics from the live results file."""
 
-import os
+from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from dashboard.routes.demo import router as demo_router
-from dashboard.routes.eval_routes import router as eval_router
+from common.paths import REPO_ROOT
 from dashboard.routes.metrics import router as metrics_router
 from dashboard.routes.overview import router as overview_router
 
-app = FastAPI(title="AgentOps Runbook Dashboard", version="1.0.0")
+app = FastAPI(title="AgentOps Runbook Dashboard", version="2.0.0")
 
 app.include_router(overview_router)
-app.include_router(demo_router)
 app.include_router(metrics_router)
-app.include_router(eval_router)
-
-_static_dir = os.path.join(os.path.dirname(__file__), "static")
-app.mount("/static", StaticFiles(directory=_static_dir), name="static")
+app.mount("/static", StaticFiles(directory=REPO_ROOT / "dashboard" / "static"), name="static")
 
 
 @app.get("/health")

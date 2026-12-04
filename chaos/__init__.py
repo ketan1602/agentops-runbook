@@ -1,27 +1,27 @@
-"""Chaos injection simulators for the AgentOps runbook.
+"""Five live failure injectors plus the baseline. Each fills one hook of the lending graph."""
 
-Each simulator creates mock HarnessResult objects representing a specific failure mode
-without making any real API calls.
-"""
-from chaos.inject_goal_drift import simulate_goal_drift
-from chaos.inject_memory_corruption import simulate_memory_corruption
-from chaos.inject_queue_saturation import simulate_queue_saturation
-from chaos.inject_retry_loop import simulate_retry_loop
-from chaos.inject_tool_storm import simulate_tool_storm
+from __future__ import annotations
 
-_SIMULATORS = {
-    "retry_loop": simulate_retry_loop,
-    "goal_drift": simulate_goal_drift,
-    "tool_storm": simulate_tool_storm,
-    "queue_saturation": simulate_queue_saturation,
-    "memory_corruption": simulate_memory_corruption,
+from chaos.base import Injector
+from chaos.inject_goal_drift import GoalDriftInjector
+from chaos.inject_memory_corruption import MemoryCorruptionInjector
+from chaos.inject_queue_saturation import QueueSaturationInjector
+from chaos.inject_retry_loop import RetryLoopInjector
+from chaos.inject_tool_storm import ToolStormInjector
+
+_INJECTORS: dict[str, type[Injector]] = {
+    cls.mode: cls
+    for cls in (
+        Injector,
+        RetryLoopInjector,
+        GoalDriftInjector,
+        ToolStormInjector,
+        QueueSaturationInjector,
+        MemoryCorruptionInjector,
+    )
 }
+MODES = tuple(_INJECTORS)
 
-__all__ = [
-    "_SIMULATORS",
-    "simulate_goal_drift",
-    "simulate_memory_corruption",
-    "simulate_queue_saturation",
-    "simulate_retry_loop",
-    "simulate_tool_storm",
-]
+
+def make_injector(mode: str) -> Injector:
+    return _INJECTORS[mode]()

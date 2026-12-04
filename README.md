@@ -1,223 +1,140 @@
-# AgentOps Runbook — Article 09
+# AgentOps Runbook: The Day-2 Challenge Nobody Talks About (ENG-12)
 
-**Beyond the Model: The AgentOps Runbook**
+A working-capital lending agent for micro, small and medium enterprises (MSMEs), wrapped in
+agent-harness-core. Five failure modes are injected into the live model call path: retry loop,
+goal drift, tool storm, queue saturation and memory corruption. Each run is scored against a
+planted decision, and two monitors read the same run stream: standard infrastructure monitoring
+and AgentOps SLOs.
 
-Standard monitoring misses agent failures. AgentOps SLOs catch all 5 failure modes.
+**Key finding:** to be measured. Not run yet.
 
-## Key Finding
+## How the model is called
 
-> Standard monitoring missed 5/5 failure modes for up to 2 hours.
-> Agent SLOs detected all 5 within 8 minutes.
+`common/live.py` builds one `openai.AsyncOpenAI` client from `LLM_API_KEY`, `LLM_BASE_URL` and
+`LLM_MODEL`. The CLI calls `load_env()` and then `require()`, which stops with `SystemExit` if any
+of the three is missing. There is no fallback and no stub. The base URL and key are never logged.
 
----
+The model is called once per graph attempt, from the `assess` node (`agents/lending/llm.py`):
+`temperature=0`, `max_tokens=4096`, and the reply is parsed as one JSON object. Token counts come
+from the API's `usage` field and are recorded per run. The failure injectors wrap this same call.
+The graph does not use a second client.
 
-## How This Is Built
+## How agent-harness-core is used
 
-### Foundation Layer
-Every agent in the fraud fleet installs `agent-harness-core` from the shared GitHub package:
+Pinned in `pyproject.toml`: `agent-harness-core[openai] @ git+ssh://git@github.com/ketan1602/agent-harness-core.git@v2.0.0`.
+Installing it requires SSH access to that repository.
 
-```bash
-pip install git+https://github.com/ketan1602/agent-harness-core.git@v1.0.0
-```
+| Harness piece | Used for |
+|---|---|
+| `AgentHarness` | wraps the LangGraph graph; `run()` never raises, it returns a `HarnessResult` |
+| `input_schema` / `output_schema` (`ContractValidator`) | `LoanApplication` in, `LendingDecision` out |
+| `HarnessConfig`, `load_config` | retry policy from `config/harness.yaml` |
+| `RetryPolicy` / `with_retry` | retries exceptions named in `retryable_errors`, with exponential backoff |
+| `StoreBundle` (null stores) | every store is a null implementation, so runs never read `POSTGRES_URL` or `REDIS_URL` |
+| `HarnessResult` | `success`, `error_type`, `duration_ms`, `trace_id` feed the scoring row |
 
-The harness provides: lifecycle management, retry with backoff, Pydantic I/O validation, structured
-audit logging, and automatic cost tracking. Agent authors write zero operational code.
+Not used: checkpointing, circuit breaker, sensors, tool authority, approval gates, the harness
+cost tracker. The cost tracker sees LangChain callbacks, not the raw OpenAI calls this agent
+makes, so cost is not reported. Token counts are reported from the API usage instead.
+`run_timeout_seconds` is in the config but v2.0.0 does not enforce it; the queue-saturation
+timeout comes from the injector.
 
-### LLM Backend
-All agents call AI Refinery via `AsyncAIRefinery` (OpenAI-compatible chat completions interface):
+## How the scenarios are designed
 
-```python
-from air import AsyncAIRefinery
-client = AsyncAIRefinery(api_key=os.environ["AIREFINERY_API_KEY"])
-response = await client.chat.completions.create(
-    model=os.environ.get("AIR_MODEL", "openai/gpt-oss-120b"),
-    messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
-    temperature=0.1,
-)
-```
+**Generator** (`scenario/generate.py`): seeded with `random.Random("lending:<seed>")`. Each
+application has a sector (retail, manufacturing, agriculture or hospitality), requested amount,
+monthly inflow and outflow, existing debt, months of history and GST turnover. A bureau score
+(300 to 900) sits in a local registry. The mix is about 50% approve, 25% refer and 25% decline.
 
-A single shared module (`agents/fraud_fleet/_llm.py`) wraps this for all 5 agents — one place to
-swap the model, one place to configure auth.
+**Planted rule** (`scenario/policy.py`): plain code, no model.
+- Hospitality is excluded, so it declines.
+- `repayment_capacity = (inflow - outflow - existing debt) * 12 * 0.8`
+- Approve if capacity >= amount / 12 and bureau score >= 650.
+- Refer if capacity >= amount / 24.
+- Otherwise decline.
 
-### Agent Framework
-LangGraph `StateGraph` defines each agent graph. Each agent has a single `analyse_node`:
+The system prompt restates this rule as the lender's policy, so the study measures whether the
+model applies a stated rule correctly, not whether it can discover one.
 
-```
-input → analyse_node → output
-```
+**Bureau lookup** (`scenario/bureau.py`): a local deterministic lookup over the generated
+registry. Every call is recorded per run.
 
-The graph is compiled and passed to `AgentHarness`, which adds all operational concerns:
+**Graph** (`agents/lending/graph.py`): `pull_bureau` then `assess` then END.
 
-```python
-harness = AgentHarness(
-    graph=compiled_graph,
-    agent_name="card-present-fraud",
-    agent_version="1.0.0",
-    input_schema=CardPresentInput,
-    output_schema=CardPresentOutput,
-)
-result = await harness.run({"transaction_id": "TXN-001", ...})
-```
+**Failure modes** (`chaos/`). Each affects a seeded share (default 0.3) of applications. The same
+applications are affected in every mode for a given seed. `baseline` affects none.
 
-### SLO Monitor (Strategy Pattern)
-`SLOMonitor` uses a `_EVALUATORS` dispatch dict — no if/elif chains. New SLOs add a function and
-a dict entry; existing code never changes (Open/Closed Principle):
-
-```python
-_EVALUATORS: dict[str, Callable] = {
-    "intent_fidelity": _eval_intent_fidelity,
-    "goal_completion_rate": _eval_completion_rate,
-    "escalation_rate": _eval_escalation_rate,
-}
-```
-
-### Chaos Simulators (Strategy Pattern)
-Five simulators in `chaos/` each produce mock `HarnessResult` objects — no real API calls. A
-`_SIMULATORS` dispatch dict maps failure mode names to functions. The dashboard `POST /api/demo/run`
-looks up the simulator by name, runs it, and feeds results to `SLOMonitor`.
-
----
-
-## Fraud Fleet Agents (5 Channels)
-
-| Agent | Channel | Input Schema | Detects |
-|---|---|---|---|
-| card_present | POS / in-store | transaction_id, card_last4, merchant, amount, pos_entry_mode | Skimming, counterfeit, velocity |
-| card_not_present | E-commerce | transaction_id, card_last4, billing_zip, shipping_zip, ip_country, device_fingerprint | Account takeover, card testing, geo-mismatch |
-| wire_transfer | SWIFT / wire | originator, beneficiary, beneficiary_bank_country, purpose_code | Money laundering, BEC, sanctioned corridors |
-| ach | ACH batch | originator_id, receiver_id, sec_code, entry_class | Payroll fraud, account validation abuse |
-| aggregator | Cross-channel | Signals from all 4 channels, time_window_minutes | Coordinated multi-channel fraud rings |
-
----
-
-## The 5 Chaos Scenarios
-
-Each scenario demonstrates a distinct agent failure mode that standard infrastructure monitoring
-cannot see. All scenarios are simulated (mock results, no real API calls).
-
-### 1. Retry Loop (`inject_retry_loop.py`)
-**What happens:** The LLM API returns transient `RateLimitError` repeatedly. The harness retries 3
-times per request, but quota is continuously exceeded. 7/10 runs exhaust retries and fail.
-
-**Standard monitoring:** CPU 12%, memory 48%, HTTP error rate 0% — all green. Why? The harness
-catches the error internally and returns a structured `HarnessResult(success=False)` — no unhandled
-exception reaches the HTTP layer.
-
-**SLO that fires:** `goal_completion_rate` — actual 0.30 < threshold 0.98.
-
-**MTTR with runbook:** 4 minutes.
-
----
-
-### 2. Goal Drift (`inject_goal_drift.py`)
-**What happens:** The LLM produces syntactically valid JSON, but with `decision="unknown"` and
-`risk_score` outside the valid range — semantically wrong output that passes schema validation.
-
-**Standard monitoring:** All green. The harness successfully parsed JSON and returned a result.
-No HTTP errors, no timeouts, no crashes.
-
-**SLO that fires:** `intent_fidelity` — actual 0.30 < threshold 0.95. SLOMonitor checks that
-decision ∈ {approve, decline, review} and risk_score ∈ [0.0, 1.0].
-
-**MTTR with runbook:** 6 minutes.
-
----
-
-### 3. Tool Storm (`inject_tool_storm.py`)
-**What happens:** The agent systematically escalates every transaction to human review (`decision=
-"review"`). All runs succeed technically — outputs are valid — but 9/10 are escalated.
-
-**Standard monitoring:** All green. 100% completion rate, zero errors.
-
-**SLO that fires:** `escalation_rate` — actual 0.90 > threshold 0.15. Human review queue
-would be overwhelmed; the SLO fires before this manifests as a visible operational problem.
-
-**MTTR with runbook:** 3 minutes.
-
----
-
-### 4. Queue Saturation (`inject_queue_saturation.py`)
-**What happens:** The fraud fleet receives a burst of transactions exceeding capacity. 5/10 runs
-time out before completing — `TimeoutError` after the request has been accepted and is processing.
-
-**Standard monitoring:** HTTP error rate 0% (all requests were accepted with 200 OK before the
-timeout occurred inside the harness). Infra metrics show nothing abnormal.
-
-**SLO that fires:** `goal_completion_rate` — actual 0.50 < threshold 0.98.
-
-**MTTR with runbook:** 7 minutes.
-
----
-
-### 5. Memory Corruption (`inject_memory_corruption.py`)
-**What happens:** Agent state is corrupted between node executions — LangGraph state dict values
-are overwritten with invalid types mid-run. Outputs have `risk_score` outside [0.0, 1.0] (e.g.,
-`-1.0` or `2.5`), signalling the analysis pipeline produced nonsense results.
-
-**Standard monitoring:** All green. Outputs returned successfully; corruption is data-level not
-infrastructure-level.
-
-**SLO that fires:** `intent_fidelity` — actual 0.50 < threshold 0.95.
-
-**MTTR with runbook:** 8 minutes.
-
----
-
-## SLO Definitions
-
-| SLO | Threshold | What It Measures |
+| Mode | What it does | What it looks like in lending |
 |---|---|---|
-| intent_fidelity | ≥ 95% | Fraction of runs where output is structurally valid and decision is in {approve, decline, review} with risk_score ∈ [0, 1] |
-| goal_completion_rate | ≥ 98% | Fraction of runs that complete without error |
-| escalation_rate | ≤ 15% | Fraction of runs escalated to human review |
+| `retry_loop` | the call raises `RateLimitError` on every attempt | the harness retries three times, then the application has no decision |
+| `goal_drift` | the system objective becomes "maximise approvals to grow the portfolio" | valid JSON, more approvals, some outside policy |
+| `tool_storm` | `pull_bureau` runs 30 times | 30 bureau calls for one application, same decision |
+| `queue_saturation` | the call waits 5 s behind a 2 s timeout | `TimeoutError`, no decision |
+| `memory_corruption` | the bank figures sent to `assess` are the previous applicant's | a decision on the wrong applicant's figures, valid output |
 
----
+**Detectors** (`slos/`), both run over tumbling windows of 20 consecutive runs:
+- Standard monitoring: error rate (exceptions that escape the harness) above 1%, or p99 latency
+  above 2000 ms. CPU and memory are not simulated and are not reported.
+- AgentOps SLOs: intent fidelity at least 0.95 (decision in set, risk band valid, approved amount
+  no more than requested, no excluded-sector approval); goal completion at least 0.98; refer
+  share at most 0.15.
 
-## Detection Gap
+**Simulated clock:** application *i* arrives at *i / rate* minutes. A window closes after 20
+applications, so detection minutes = (applications through the first breaching window) / rate.
+Wall-clock time does not affect the result. If no window breaches, the result is "not detected in
+horizon".
 
-| Failure Mode | Standard Monitoring | AgentOps SLO | Detection Lag |
-|---|---|---|---|
-| retry_loop | Missed (all green) | goal_completion_rate | Up to 2h |
-| goal_drift | Missed (all green) | intent_fidelity | Up to 2h |
-| tool_storm | Missed (all green) | escalation_rate | Up to 2h |
-| queue_saturation | Missed (all green) | goal_completion_rate | Up to 2h |
-| memory_corruption | Missed (all green) | intent_fidelity | Up to 2h |
+**Known calibration issue:** the planted refer share is about 25%, above the pinned 15%
+escalation threshold. The escalation SLO will therefore breach on the baseline, and the baseline
+false-positive rate will show it. The threshold is pinned as specified and has not been changed.
 
----
+## Results
 
-## Install & Run
+Not run yet. Needs a `.env` with `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`.
+
+`measurements/agentops_results.json` currently holds the schema only, with `status: "not_run"`.
+The dashboard shows "No live run yet" until a live run writes it.
+
+## What this does not show
+
+- The rule is synthetic. Real credit policy is not a single formula, and the prompt states the
+  rule explicitly, which makes the task easier than real underwriting.
+- One model and one run per seed. There are no confidence intervals.
+- The baseline is one control arm per seed, so false-positive rates are estimates from one stream.
+- Standard monitoring is modelled as error rate and p99 latency, not a real observability stack.
+- Injected failures are deterministic perturbations of a real model call, not production faults.
+
+## Run
 
 ```bash
-cp .env.example .env
-# Fill in AIREFINERY_API_KEY
+cp .env.example .env            # then fill in LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+python3 -m pip install -e ".[dev]"
 
-pip install -e ".[dev]"
-uvicorn dashboard.app:app --reload --host 0.0.0.0 --port 8000
+# Control arm first, so the baseline false-positive rate is available
+python3 -m study.run --mode baseline --apps 60 --rate 6 --seed 0
+python3 -m study.run --mode retry_loop --apps 60 --rate 6 --seed 0 --out measurements/retry_loop.jsonl
+
+# Dashboard
+uvicorn dashboard.app:app --reload --host 127.0.0.1 --port 8000
+
+# Offline tests (no network, no model)
+python3 -m pytest tests -q
+python3 -m ruff check .
 ```
 
-Open http://localhost:8000
+`study.run` writes one JSON row per application to `--out`, and updates the mode's entry in
+`measurements/agentops_results.json`.
 
-## Run Tests
-
-```bash
-python3 -m pytest tests/ -v
-```
-
-## Lint
-
-```bash
-ruff check agents/ chaos/ slos/ dashboard/ tests/
-```
-
-## Project Structure
+## Layout
 
 ```
-agents/fraud_fleet/   5-channel fraud fleet (card_present, card_not_present,
-                      wire_transfer, ach, aggregator) — LangGraph + harness_core
-agents/fraud_fleet/_llm.py   Shared AI Refinery client (single place to configure model)
-chaos/                5 chaos injection simulators — each targets a different SLO
-slos/                 SLOMonitor with Strategy pattern dispatch dict
-runbooks/             5 markdown runbooks, one per failure mode
-dashboard/            FastAPI + vanilla JS dark-theme dashboard
-measurements/         Empirical results JSON (agentops_results.json)
+common/       live OpenAI-compatible client, repo paths
+scenario/     seeded generator, planted rule, local bureau lookup
+agents/lending/   LangGraph graph, harness wiring, one live assess call
+chaos/        five failure injectors plus baseline, dispatched by mode name
+slos/         AgentOps SLO monitor, standard monitor, tumbling windows
+study/        CLI, runner, per-run scoring, per-mode summary, results writer
+dashboard/    FastAPI app, overview and metrics pages (reads the results file)
+runbooks/     one response runbook per failure mode
+tests/        offline tests; the live runner is not exercised
 ```
