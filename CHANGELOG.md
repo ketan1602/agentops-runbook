@@ -4,7 +4,7 @@
 
 ### Changed
 - Rebuilt as an MSME working-capital lending agent (approve, decline or refer) on LangGraph, wrapped
-  in agent-harness-core v2.0.0.
+  in agent-harness-core v3.1.1.
 - Every failure mode is injected into the live model call path. No mock results.
 - Model client is OpenAI-compatible (`LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`), matching the
   cognitive-load-audit project. Requires `.env`; there is no fallback.

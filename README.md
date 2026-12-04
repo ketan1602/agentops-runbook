@@ -21,7 +21,7 @@ The graph does not use a second client.
 
 ## How agent-harness-core is used
 
-Pinned in `pyproject.toml`: `agent-harness-core[openai] @ git+ssh://git@github.com/ketan1602/agent-harness-core.git@v2.0.0`.
+Pinned in `pyproject.toml`: `agent-harness-core[openai] @ git+ssh://git@github.com/ketan1602/agent-harness-core.git@v3.1.1`.
 Installing it requires SSH access to that repository.
 
 | Harness piece | Used for |
@@ -36,7 +36,7 @@ Installing it requires SSH access to that repository.
 Not used: checkpointing, circuit breaker, sensors, tool authority, approval gates, the harness
 cost tracker. The cost tracker sees LangChain callbacks, not the raw OpenAI calls this agent
 makes, so cost is not reported. Token counts are reported from the API usage instead.
-`run_timeout_seconds` is in the config but v2.0.0 does not enforce it; the queue-saturation
+`run_timeout_seconds` is in the config but v3.1.1 does not enforce it; the queue-saturation
 timeout comes from the injector.
 
 ## How the scenarios are designed

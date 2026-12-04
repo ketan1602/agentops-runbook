@@ -4,7 +4,7 @@ version = "2.0.0"
 description = "ENG-12: AgentOps day-2 failure modes for an MSME lending agent, live model, deterministic scoring"
 requires-python = ">=3.11"
 dependencies = [
-    "agent-harness-core[openai] @ git+ssh://git@github.com/ketan1602/agent-harness-core.git@v2.0.0",
+    "agent-harness-core[openai] @ git+ssh://git@github.com/ketan1602/agent-harness-core.git@v3.1.1",
     "langgraph>=0.2.0",
     "openai>=1.40",
     "structlog>=24.0",
