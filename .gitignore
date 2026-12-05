@@ -11,3 +11,7 @@ venv/
 .pytest_cache/
 htmlcov/
 .coverage
+
+# results and writeup are not published
+measurements/
+writeup/

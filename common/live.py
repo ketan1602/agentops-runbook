@@ -8,6 +8,7 @@ from pathlib import Path
 import truststore
 from dotenv import load_dotenv
 
+CLIENT_TIMEOUT_S = 120.0
 REQUIRED = ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL")
 
 
@@ -35,5 +36,7 @@ def make_client():
     from openai import AsyncOpenAI
 
     return AsyncOpenAI(
-        api_key=os.environ["LLM_API_KEY"].strip(), base_url=os.environ["LLM_BASE_URL"].strip()
+        api_key=os.environ["LLM_API_KEY"].strip(),
+        base_url=os.environ["LLM_BASE_URL"].strip(),
+        timeout=CLIENT_TIMEOUT_S,
     )

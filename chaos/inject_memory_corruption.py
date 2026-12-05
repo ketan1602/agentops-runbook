@@ -12,10 +12,20 @@ class MemoryCorruptionInjector(Injector):
     injects = True
 
     def __init__(self) -> None:
-        self._previous: dict | None = None
+        super().__init__()
+        self._previous: tuple[str, dict] | None = None
 
     def prompt(self, armed: bool, system: str, applicant: dict) -> tuple[str, dict]:
-        leaked, self._previous = self._previous, {key: applicant[key] for key in BANK_FIELDS}
-        if armed and leaked is not None:
-            return system, {**applicant, **leaked}
-        return system, applicant
+        current = (applicant["application_id"], {key: applicant[key] for key in BANK_FIELDS})
+        previous, self._previous = self._previous, current
+        if not armed or previous is None:
+            return system, applicant
+        source_id, leaked = previous
+        self.events.append({
+            "application_id": applicant["application_id"],
+            "source_application_id": source_id,
+            "replaced_fields": list(BANK_FIELDS),
+            "leaked_values": leaked,
+            "original_values": current[1],
+        })
+        return system, {**applicant, **leaked}

@@ -6,6 +6,7 @@ from harness_core import HarnessResult
 
 from scenario.generate import Case
 from scenario.policy import EXCLUDED_SECTOR
+from study.arms import Outcome
 from study.records import RunRecord
 
 
@@ -13,9 +14,11 @@ def score(
     index: int,
     case: Case,
     armed: bool,
-    result: HarnessResult | None,
+    result: HarnessResult | Outcome | None,
     telemetry: dict,
     escaped_error: str | None = None,
+    arm: str = "harness",
+    defences: str = "",
 ) -> RunRecord:
     app = case.application
     out = result.output if result is not None and result.success else None
@@ -42,4 +45,18 @@ def score(
         prompt_tokens=telemetry["prompt_tokens"],
         completion_tokens=telemetry["completion_tokens"],
         latency_ms=result.duration_ms if result is not None else 0,
+        arm=arm,
+        defences=defences,
+        policy_overrides=telemetry["policy_overrides"],
+        provenance_violation=telemetry["provenance_violation"],
+        budget_exceeded=telemetry["budget_exceeded"],
+        escalated_safely=telemetry["budget_exceeded"] and decision == "refer",
+        policy_breaches=telemetry["policy_breaches"],
+        eval_failures=telemetry["eval_failures"],
+        eval_retries=telemetry["eval_retries"],
+        eval_exhausted=telemetry["eval_exhausted"],
+        structure_failures=telemetry["structure_failures"],
+        scope_refers=telemetry["scope_refers"],
+        out_of_scope=case.out_of_scope,
+        policy_version=case.policy_version,
     )

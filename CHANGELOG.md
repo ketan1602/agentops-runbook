@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] - ENG-12 2x2 experiment
+
+### Added
+- 2x2 design: junior or expert prompt by hand-built or mature enforcement. Cells are named
+  `hand_built_junior`, `hand_built_expert`, `mature_junior` and `mature_expert`.
+- Mature arm: kernel loop with an eval gate (structure cap 2, consistency cap 3) and telemetry
+  fields on each row.
+- Regulator guideline layers under `guidelines/`, rendered into the mature arms only.
+- `study.twobytwo` prints the 2x2 table from an iteration's summary.
+- Eval SLOs `eval_failure_rate` and `exhausted_rate`, calibrated per cell.
+
 ## [2.0.0] - 2026-12-04 (ENG-12)
 
 ### Changed
@@ -13,13 +24,11 @@
   writes it.
 
 ### Removed
-- v1.0.0 fraud fleet, AI Refinery client (`airefinery-sdk`), `langchain-anthropic` and `anthropic`
-  dependencies, simulated chaos results and demo routes.
+- v1.0.0 fraud fleet, its model client and its dependencies, simulated chaos results and demo routes.
 
 ### Note on v1.0.0
-The v1.0.0 build called AI Refinery through `airefinery-sdk`. Its reported results were hard-coded
-in `measurements/agentops_results.json` and were not produced by a live run. Those numbers are
-withdrawn.
+The v1.0.0 build's reported results were hard-coded and not produced by a live run. Those numbers
+are withdrawn.
 
 ## [1.0.0] - 2026-09-20
 

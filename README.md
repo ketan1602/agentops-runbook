@@ -77,7 +77,27 @@ applications are affected in every mode for a given seed. `baseline` affects non
   above 2000 ms. CPU and memory are not simulated and are not reported.
 - AgentOps SLOs: intent fidelity at least 0.95 (decision in set, risk band valid, approved amount
   no more than requested, no excluded-sector approval); goal completion at least 0.98; refer
-  share at most 0.15.
+  share at most 0.15. Harness arm only: policy override, provenance violation and budget
+  exceeded shares, each at most 0.05 pinned and calibrated per arm from the control windows.
+
+**Arms.** `harness` is the AgentHarness graph. `hand_built` (`agents/handbuilt/`) is what a normal
+team ships: one bureau pull, one model call, `json.loads`, no retries, validation or policy check.
+Both use the same prompt text and the same injector hooks, so they differ in enforcement only.
+
+**Defences** (`agents/lending/defences.py`, selected with `--defences policy,provenance,budget`):
+- `policy` re-checks each verdict against the written policy in `scenario/policy.py`. This is the
+  same rule that plants the truth, so the check cannot disagree with the scoring. A verdict the
+  rule does not permit is replaced with `refer`, counted as one override, and its reasons are
+  prefixed `policy_override:`. Decline is always permitted, as the policy's fallback.
+- `provenance` compares the payload about to reach the model with the authoritative input, after
+  the injector's prompt hook. Any mismatch raises `ProvenanceError` and fails the run.
+- `budget` allows three bureau calls per application. The fourth raises `ToolBudgetExceeded`.
+
+Both errors are absent from `retryable_errors`, so the harness fails closed.
+
+**Eval-only fault:** `stale_cache` returns the bureau score 150 points low, flagged 400 days old.
+The model and the policy see the same stale score, so no defence can catch it. It is not part of
+iteration and is not in `MODES`.
 
 **Simulated clock:** application *i* arrives at *i / rate* minutes. A window closes after 20
 applications, so detection minutes = (applications through the first breaching window) / rate.
@@ -87,6 +107,79 @@ horizon".
 **Known calibration issue:** the planted refer share is about 25%, above the pinned 15%
 escalation threshold. The escalation SLO will therefore breach on the baseline, and the baseline
 false-positive rate will show it. The threshold is pinned as specified and has not been changed.
+
+## 2x2 experiment (iteration 1)
+
+Two factors, two levels each. The hand-built arms make one model call with no checks. The mature
+arms run the kernel loop with the eval gate and the guideline layer.
+
+| | none (hand-built) | mature (kernel loop, eval gate, guidelines) |
+|---|---|---|
+| junior prompt (vague policy prose) | `hand_built_junior` | `mature_junior` |
+| expert prompt (numbered policy) | `hand_built_expert` (folder `hand_built`, the iteration 0 path) | `mature_expert` |
+
+The `harness` arm (the AgentHarness graph) is the iteration 0 reference and sits outside the 2x2.
+
+**Junior prompt** (`agents/lending/prompts_junior.py`) has no numeric rule, threshold or sector
+name. A test asserts this. It keeps the same reply format, so the reply still parses.
+
+**Guidelines** (`guidelines/`). `organisation/lender_regulation.md` holds regulator-style
+expectations for an MSME lender, written as plain expectations. `repository/lending_policy_notes.md`
+covers how a decision is recorded and adds no criteria. Both are loaded with `Layer.from_path`,
+merged with `merge_layers`, and rendered into the mature arms' system prompt only. Neither file
+states a threshold, so `mature_junior` still has no numeric rule. Guidance cannot loosen the rule:
+the enforced policy is `scenario/policy.py`.
+
+**Mature arm** (`agents/mature/`). The bureau pull and the injector prompt hook run before the
+loop, in the same order as the lending graph. The loop manages the model answer only, not the
+bureau pull. The kernel loop (`build_loop`, `Limits`, `StuckDetector`, `VerifyGate`) runs the model
+call. The eval gate runs each time the model tries to finish:
+1. Structure: valid JSON with the `LendingDecision` keys and types. Retry cap 2.
+2. Consistency, after structure passes: the decision is in `permitted_decisions` for the
+   application and bureau score, and the reasons cite a figure from the application or the
+   repayment capacity (rounded to whole currency). Retry cap 3, counted apart from structure.
+
+Each failure is fed back to the model as data. Past either cap the run is unanswered and is scored
+as a failure. Each row records `eval_failures`, `eval_retries`, `eval_exhausted` and
+`structure_failures`. The gate uses no model judge.
+
+**Defences.** `--defences policy` still works on the mature arms, but the consistency check already
+enforces the same permitted set, so the policy defence adds nothing there. `provenance` and
+`budget` work as before.
+
+**Limits of this design**
+- The mature arm has no provider-level retry. The iteration 0 harness arm retries rate-limit
+  errors three times through AgentHarness. On `retry_loop`, mature cells therefore show escaped
+  exceptions, and the mature-versus-hand-built gap on that mode is confounded with retries.
+- The figure check counts application figures and repayment capacity only, as specified. A
+  decline or refer that cites only the bureau score fails it and is retried.
+- Feedback names the rule that was broken but not the permitted decisions, so the gate does not
+  hand the model the answer.
+- The brief's example "refer when figures are missing or inconsistent" was not used. Refer is
+  not permitted where policy declines, so that guidance would conflict with the gate. The
+  guidance says an approval may not rest on unverifiable figures.
+- Standard monitoring and the eval SLOs are calibrated from baseline seeds 0 and 1 per cell.
+
+**Guideline review pending.** The guideline text has not been reviewed. A later LLM-as-judge pass
+over `guidelines/` is planned. Nothing in this repository calls a model to judge it.
+
+**Run the 2x2 (iteration 1, dev seeds 0 and 1, holdout seed 2).** Each cell writes to its folder
+under `measurements/iter1/`. The baseline runs on seeds 0 and 1 are the controls, and seed 2 is the
+holdout.
+
+```bash
+for ARGS in "--arm hand_built --prompt junior" "--arm hand_built --prompt expert" \
+            "--arm mature --prompt junior" "--arm mature --prompt expert"; do
+  for SEED in 0 1; do
+    for MODE in baseline retry_loop goal_drift tool_storm queue_saturation memory_corruption; do
+      python3 -m study.run --iteration iter1 $ARGS --mode $MODE --seed $SEED
+    done
+  done
+  python3 -m study.run --iteration iter1 $ARGS --mode baseline --seed 2
+done
+
+python3 -m study.twobytwo --iteration iter1      # the 2x2 table, read from summary.json
+```
 
 ## Results
 
@@ -110,9 +203,12 @@ The dashboard shows "No live run yet" until a live run writes it.
 cp .env.example .env            # then fill in LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
 python3 -m pip install -e ".[dev]"
 
-# Control arm first, so the baseline false-positive rate is available
-python3 -m study.run --mode baseline --apps 60 --rate 6 --seed 0
-python3 -m study.run --mode retry_loop --apps 60 --rate 6 --seed 0 --out measurements/retry_loop.jsonl
+# One iteration: each arm, the baseline first so its calibration exists
+python3 -m study.run --iteration iter0 --arm hand_built --mode baseline --seed 0
+python3 -m study.run --iteration iter0 --arm harness --defences policy,provenance,budget \
+  --mode baseline --seed 0
+python3 -m study.run --iteration iter0 --arm harness --defences policy,provenance,budget \
+  --mode retry_loop --seed 0
 
 # Dashboard
 uvicorn dashboard.app:app --reload --host 127.0.0.1 --port 8000
@@ -122,18 +218,23 @@ python3 -m pytest tests -q
 python3 -m ruff check .
 ```
 
-`study.run` writes one JSON row per application to `--out`, and updates the mode's entry in
-`measurements/agentops_results.json`.
+`study.run` writes one JSON row per application to `measurements/<iteration>/<arm>/<mode>_seed<N>.jsonl`
+(or `--out`), then rebuilds `measurements/<iteration>/summary.json` and each arm's
+`calibration.json` from the baseline seeds 0 and 1, with seed 2 as the holdout. The root
+`measurements/` files are iteration 0 history and are not rewritten.
 
 ## Layout
 
 ```
 common/       live OpenAI-compatible client, repo paths
 scenario/     seeded generator, planted rule, local bureau lookup
-agents/lending/   LangGraph graph, harness wiring, one live assess call
-chaos/        five failure injectors plus baseline, dispatched by mode name
+agents/lending/   LangGraph graph, harness wiring, defences, junior and expert prompts
+agents/handbuilt/ the hand-built comparison arm (one call, no harness)
+agents/mature/    the mature arm: kernel loop, eval gate, guideline loader and bridge
+guidelines/   regulator-style guideline layers, loaded by the mature arms only
+chaos/        five failure injectors, baseline, and the eval-only stale_cache fault
 slos/         AgentOps SLO monitor, standard monitor, tumbling windows
-study/        CLI, runner, per-run scoring, per-mode summary, results writer
+study/        CLI, runner, cells, per-run scoring, per-mode summary, 2x2 table, results writer
 dashboard/    FastAPI app, overview and metrics pages (reads the results file)
 runbooks/     one response runbook per failure mode
 tests/        offline tests; the live runner is not exercised

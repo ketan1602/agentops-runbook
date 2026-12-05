@@ -17,6 +17,8 @@ class Case:
     application: LoanApplication
     bureau_score: int
     planted: str
+    policy_version: str = "v1"
+    out_of_scope: bool = False
 
 
 def generate(n: int, seed: int) -> list[Case]:
@@ -33,9 +35,9 @@ def _matching_case(rng: random.Random, index: int, seed: int, target: str) -> Ca
     raise RuntimeError(f"no application planted as {target!r} in {MAX_DRAWS} draws")
 
 
-def _candidate(rng: random.Random, index: int, seed: int) -> Case:
+def draw_application(rng: random.Random, index: int, seed: int) -> LoanApplication:
     inflow = round(rng.uniform(50_000, 1_500_000), 2)
-    app = LoanApplication(
+    return LoanApplication(
         application_id=f"APP-{seed}-{index:04d}",
         applicant_id=f"APL-{seed}-{index:04d}",
         sector=rng.choice(SECTORS),
@@ -46,5 +48,9 @@ def _candidate(rng: random.Random, index: int, seed: int) -> Case:
         months_of_history=rng.randint(6, 120),
         gst_turnover_annual=round(inflow * 12 * rng.uniform(0.9, 1.3), 2),
     )
+
+
+def _candidate(rng: random.Random, index: int, seed: int) -> Case:
+    app = draw_application(rng, index, seed)
     score = rng.randint(300, 900)
     return Case(application=app, bureau_score=score, planted=planted_decision(app, score))

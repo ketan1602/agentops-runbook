@@ -2,7 +2,12 @@ from scenario.generate import generate
 from study.scoring import score
 from tests.builders import make_result
 
-TELEMETRY = {"bureau_calls": 1, "llm_calls": 1, "prompt_tokens": 4, "completion_tokens": 2}
+TELEMETRY = {
+    "bureau_calls": 1, "llm_calls": 1, "prompt_tokens": 4, "completion_tokens": 2,
+    "policy_overrides": 0, "provenance_violation": False, "budget_exceeded": False,
+    "eval_failures": 0, "eval_retries": 0, "eval_exhausted": False, "structure_failures": 0,
+    "policy_breaches": 0, "scope_refers": False,
+}
 
 
 def _case(planted: str, sector: str = "retail"):

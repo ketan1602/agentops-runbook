@@ -9,8 +9,14 @@ class Injector:
     mode = "baseline"
     injects = False
 
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
     def bureau_repeats(self, armed: bool) -> int:
         return 1
+
+    def bureau_record(self, armed: bool, record: dict) -> dict:
+        return record
 
     def prompt(self, armed: bool, system: str, applicant: dict) -> tuple[str, dict]:
         return system, applicant

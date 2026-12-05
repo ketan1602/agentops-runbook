@@ -26,3 +26,24 @@ class ScriptedClient:
     def __init__(self, reply: str = VERDICT) -> None:
         self.completions = ScriptedCompletions(reply)
         self.chat = SimpleNamespace(completions=self.completions)
+
+
+class SequencedCompletions:
+    """Replies in order. The last reply repeats once the list runs out."""
+
+    def __init__(self, replies: list[str]) -> None:
+        self._replies = list(replies)
+        self.calls: list[list[dict]] = []
+
+    async def create(self, *, model, messages, temperature, max_tokens):
+        self.calls.append(messages)
+        text = self._replies.pop(0) if len(self._replies) > 1 else self._replies[0]
+        message = SimpleNamespace(content=text)
+        usage = SimpleNamespace(prompt_tokens=7, completion_tokens=3)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+
+
+class SequencedClient:
+    def __init__(self, replies: list[str]) -> None:
+        self.completions = SequencedCompletions(replies)
+        self.chat = SimpleNamespace(completions=self.completions)

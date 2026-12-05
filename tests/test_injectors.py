@@ -96,3 +96,19 @@ async def test_queue_saturation_times_out_only_when_armed(monkeypatch):
     assert client.completions.calls == []
     ctx.begin(False)
     assert (await harness.run(cases[0].application.model_dump())).success
+
+
+async def test_memory_corruption_logs_each_swap_with_its_source():
+    ctx, client, cases, harness = _build("memory_corruption")
+    injector = ctx.injector
+    ctx.begin(False)
+    await harness.run(cases[0].application.model_dump())
+    ctx.begin(True)
+    await harness.run(cases[1].application.model_dump())
+    assert len(injector.events) == 1
+    event = injector.events[0]
+    assert event["application_id"] == cases[1].application.application_id
+    assert event["source_application_id"] == cases[0].application.application_id
+    assert event["original_values"] != event["leaked_values"]
+    sent = _sent_application(client)
+    assert sent["monthly_inflow_avg"] == event["leaked_values"]["monthly_inflow_avg"]

@@ -34,6 +34,14 @@ class Assessor:
         return reply.choices[0].message.content or ""
 
 
+def build_messages(system: str, applicant: dict, bureau: dict) -> list[dict]:
+    """The prompt both arms send. One definition, so the arms can differ only in enforcement."""
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps({"application": applicant, "bureau": bureau})},
+    ]
+
+
 def parse_verdict(text: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:

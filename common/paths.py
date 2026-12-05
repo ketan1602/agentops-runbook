@@ -6,4 +6,5 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO_ROOT / "config" / "harness.yaml"
 MEASUREMENTS_DIR = REPO_ROOT / "measurements"
 RESULTS_PATH = MEASUREMENTS_DIR / "agentops_results.json"
-BASELINE_PATH = MEASUREMENTS_DIR / "baseline.jsonl"
+CALIBRATION_PATH = MEASUREMENTS_DIR / "calibration.json"
+GUIDELINES_DIR = REPO_ROOT / "guidelines"

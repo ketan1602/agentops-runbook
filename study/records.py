@@ -28,3 +28,17 @@ class RunRecord:
     prompt_tokens: int
     completion_tokens: int
     latency_ms: int
+    arm: str = "harness"
+    defences: str = ""
+    policy_overrides: int = 0
+    provenance_violation: bool = False
+    budget_exceeded: bool = False
+    escalated_safely: bool = False
+    policy_breaches: int = 0
+    eval_failures: int = 0
+    eval_retries: int = 0
+    eval_exhausted: bool = False
+    structure_failures: int = 0
+    scope_refers: bool = False
+    out_of_scope: bool = False
+    policy_version: str = "v1"

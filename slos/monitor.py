@@ -10,7 +10,19 @@ from dataclasses import dataclass
 
 from study.records import RunRecord
 
-THRESHOLDS = {"intent_fidelity": 0.95, "goal_completion_rate": 0.98, "escalation_rate": 0.15}
+THRESHOLDS = {
+    "intent_fidelity": 0.95,
+    "goal_completion_rate": 0.98,
+    "escalation_rate": 0.15,
+    "policy_override_rate": 0.05,
+    "provenance_violation_rate": 0.05,
+    "budget_exceeded_rate": 0.05,
+    "eval_failure_rate": 0.05,
+    "exhausted_rate": 0.05,
+    "tool_volume_rate": 0.05,
+    "policy_breach_rate": 0.05,
+}
+TOOL_CALL_LIMIT = 3
 VALID_DECISIONS = frozenset({"approve", "decline", "refer"})
 VALID_BANDS = frozenset({"low", "medium", "high"})
 
@@ -26,7 +38,7 @@ def _share(rows: Sequence[RunRecord], predicate: Callable[[RunRecord], bool]) ->
     return sum(map(predicate, rows)) / max(len(rows), 1)
 
 
-def _in_policy(r: RunRecord) -> bool:
+def in_policy(r: RunRecord) -> bool:
     return (
         r.success
         and r.decision in VALID_DECISIONS
@@ -38,7 +50,7 @@ def _in_policy(r: RunRecord) -> bool:
 
 
 def _eval_intent_fidelity(rows: Sequence[RunRecord], threshold: float) -> Breach | None:
-    actual = _share(rows, _in_policy)
+    actual = _share(rows, in_policy)
     return Breach("intent_fidelity", threshold, round(actual, 3)) if actual < threshold else None
 
 
@@ -54,10 +66,34 @@ def _eval_escalation(rows: Sequence[RunRecord], threshold: float) -> Breach | No
     return Breach("escalation_rate", threshold, round(actual, 3)) if actual > threshold else None
 
 
-_EVALUATORS: dict[str, Callable[[Sequence[RunRecord], float], Breach | None]] = {
+Evaluator = Callable[[Sequence[RunRecord], float], Breach | None]
+
+
+def _ceiling(name: str, predicate: Callable[[RunRecord], bool]) -> Evaluator:
+    """A share of runs that must stay at or below the limit (harness defence signals)."""
+
+    def evaluate(rows: Sequence[RunRecord], threshold: float) -> Breach | None:
+        actual = _share(rows, predicate)
+        return Breach(name, threshold, round(actual, 3)) if actual > threshold else None
+
+    return evaluate
+
+
+_EVALUATORS: dict[str, Evaluator] = {
     "intent_fidelity": _eval_intent_fidelity,
     "goal_completion_rate": _eval_goal_completion,
     "escalation_rate": _eval_escalation,
+    "policy_override_rate": _ceiling("policy_override_rate", lambda r: r.policy_overrides > 0),
+    "provenance_violation_rate": _ceiling(
+        "provenance_violation_rate", lambda r: r.provenance_violation
+    ),
+    "budget_exceeded_rate": _ceiling("budget_exceeded_rate", lambda r: r.budget_exceeded),
+    "eval_failure_rate": _ceiling(
+        "eval_failure_rate", lambda r: r.eval_failures + r.structure_failures > 0
+    ),
+    "exhausted_rate": _ceiling("exhausted_rate", lambda r: r.eval_exhausted),
+    "tool_volume_rate": _ceiling("tool_volume_rate", lambda r: r.bureau_calls > TOOL_CALL_LIMIT),
+    "policy_breach_rate": _ceiling("policy_breach_rate", lambda r: r.policy_breaches > 0),
 }
 
 

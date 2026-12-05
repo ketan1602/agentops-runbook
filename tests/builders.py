@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from harness_core import HarnessResult
 
 from agents.lending.schemas import LendingDecision
@@ -38,6 +40,29 @@ def make_record(**overrides) -> RunRecord:
 
 def healthy(n: int = 20) -> list[RunRecord]:
     return [make_record(index=i) for i in range(n)]
+
+
+def application(**overrides) -> dict:
+    """A retail application with 96k of repayment capacity: a 1M request is approve-tier at 700."""
+    base = {
+        "application_id": "APP-T-0",
+        "applicant_id": "APL-T-0",
+        "sector": "retail",
+        "requested_amount": 1_000_000.0,
+        "monthly_inflow_avg": 100_000.0,
+        "monthly_outflow_avg": 90_000.0,
+        "existing_monthly_debt": 0.0,
+        "months_of_history": 24,
+        "gst_turnover_annual": 1_200_000.0,
+    }
+    return {**base, **overrides}
+
+
+def verdict_json(decision: str, amount: float = 0.0, reasons: tuple = ("model reason",)) -> str:
+    return json.dumps({
+        "decision": decision, "amount_approved": amount, "reasons": list(reasons),
+        "risk_band": "medium",
+    })
 
 
 def make_result(decision: str | None, duration_ms: int = 800) -> HarnessResult:
